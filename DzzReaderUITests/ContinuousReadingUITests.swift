@@ -156,6 +156,50 @@ final class ContinuousReadingUITests: XCTestCase {
         return title
     }
 
+    /// Opens 目录 and checks that `identifier` is on screen without any scrolling.
+    func assertChapterListOpens(at identifier: String) {
+        showChrome()
+        app.buttons["chaptersButton"].tap()
+        XCTAssertTrue(app.navigationBars["目录"].waitForExistence(timeout: 5))
+        sleep(1)
+        saveShot("toc-opens-at-\(identifier)")
+        let row = app.buttons[identifier]
+        let list = app.collectionViews.firstMatch.frame
+        XCTAssertTrue(row.exists && row.isHittable, "\(identifier) not on screen when 目录 opens")
+        XCTAssertTrue(row.frame.minY >= list.minY && row.frame.maxY <= app.windows.firstMatch.frame.maxY,
+                      "\(identifier) only partly on screen: \(row.frame)")
+    }
+
+    /// 0199 佛五百弟子自说本起经 is one chapter with 30 品, so the chapter row alone says nothing about the place.
+    func testChapterListOpensAtCurrentSection() {
+        open("0199")
+        showChrome()
+        app.sliders["progressSlider"].adjust(toNormalizedSliderPosition: 0)
+        sleep(1)
+        app.buttons["chaptersButton"].tap()
+        let row = app.buttons["section-0-20"]
+        var tries = 0
+        while !(row.exists && row.isHittable && row.frame.maxY < app.windows.firstMatch.frame.maxY - 80) && tries < 10 {
+            app.collectionViews.firstMatch.swipeUp()
+            tries += 1
+        }
+        sleep(1)
+        row.tap()
+        XCTAssertTrue(app.navigationBars["目录"].waitForNonExistence(timeout: 5))
+        sleep(1)
+        assertChapterListOpens(at: "section-0-20")
+    }
+
+    /// 1646 成实论: many 品 rows sit above 卷 5, and 目录 must still open at the 卷 when the reader is at its start.
+    func testChapterListOpensAtCurrentChapter() {
+        open("1646")
+        showChrome()
+        app.sliders["progressSlider"].adjust(toNormalizedSliderPosition: 0)
+        sleep(1)
+        jump(toChapter: 5)
+        assertChapterListOpens(at: "chapter-5")
+    }
+
     /// 1828 瑜伽论记: about 918K characters, so it is shown a chapter at a time.
     func testLargeBookPullsPastEdgesToChangeChapter() {
         open("1828")

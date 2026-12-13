@@ -8,6 +8,17 @@ struct ChapterListSheet: View {
     let vm: ReaderViewModel
     @Environment(\.dismiss) private var dismiss
 
+    /// Chapters and sections share one list, so plain indices would clash and `scrollTo` would find the wrong row.
+    private enum RowID: Hashable {
+        case chapter(Int)
+        case section(chapter: Int, index: Int)
+    }
+
+    private var currentRow: RowID {
+        if let section = vm.currentSectionIndex { return .section(chapter: vm.chapterIndex, index: section) }
+        return .chapter(vm.chapterIndex)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -27,7 +38,7 @@ struct ChapterListSheet: View {
                                 if isCurrent { Image(systemName: "checkmark").foregroundStyle(.tint) }
                             }
                         }
-                        .id(index)
+                        .id(RowID.chapter(index))
                         .accessibilityIdentifier("chapter-\(index)")
 
                         ForEach(chapter.sections.indices, id: \.self) { s in
@@ -43,12 +54,13 @@ struct ChapterListSheet: View {
                                     .foregroundStyle(isCurrentSection ? .primary : .secondary)
                                     .padding(.leading, 20)
                             }
+                            .id(RowID.section(chapter: index, index: s))
                             .accessibilityIdentifier("section-\(index)-\(s)")
                         }
                     }
                 }
                 .listStyle(.plain)
-                .onAppear { proxy.scrollTo(vm.chapterIndex, anchor: .center) }
+                .onAppear { proxy.scrollTo(currentRow, anchor: .center) }
             }
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
