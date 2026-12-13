@@ -57,6 +57,7 @@ cd .. && xcodebuild test -project DzzReader.xcodeproj -scheme DzzReader \
 ## Corpus notes the code depends on
 
 - Chapter marks `第0章 ` mark 卷 headings (twice: opening and closing line), 品 sub-headings (once) and, in some files, ordinary paragraphs. The indexer treats marks over 30 characters (parentheticals removed) as body text, collapses closing 卷 lines, and turns 品 marks into jumpable sections.
+- An imported novel has no `第0章 ` marks but its own numbered headings (`第12章…`, `第十二章…`, at least 3). Each becomes a chapter titled with its number, and the number stays in the text (`ChapterIndexer.novelChapters`).
 - Chapters longer than 120,000 UTF-16 units are split into parts titled `…（1/3）`.
 - Persisted offsets are source-text offsets; the rendered text only drops the mark prefixes.
 

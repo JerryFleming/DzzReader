@@ -171,6 +171,53 @@ import Testing
         #expect(chapters[0].sections.isEmpty && chapters[2].sections.isEmpty)
     }
 
+    // MARK: Novels (numbered 第N章 headings; the canon only ever writes 第0章)
+
+    private let body = String(repeating: "　　正文一句。\n", count: 5)
+
+    @Test func novelHeadingsBecomeChaptersWithTheirNumbers() {
+        let text = "『神藏/作者:打眼』\n『状态:已完结』\n简介一\n简介二\n简介三\n"
+            + "第1章少年和胖子\n\(body)第2章 猴儿酒\n\(body)第3章\n\(body)第4章仙剑画卷\n\(body)第5章下山（上）\n\(body)"
+        let chapters = ChapterIndexer.index(text: text, bookTitle: "神藏")
+        #expect(chapters.map(\.title) == ["卷首", "第1章 少年和胖子", "第2章 猴儿酒", "第3章", "第4章 仙剑画卷", "第5章 下山（上）"])
+        #expect(chapters.allSatisfy { $0.sections.isEmpty })
+        checkContiguous(chapters, text: text)
+    }
+
+    @Test func novelWithChineseNumeralsAndIndentedHeadings() {
+        let text = "　　第一章 开端\n\(body)　　第二章 经过\n\(body)　　第三章 结局\n\(body)"
+        let chapters = ChapterIndexer.index(text: text, bookTitle: "小说")
+        #expect(chapters.map(\.title) == ["第一章 开端", "第二章 经过", "第三章 结局"])
+        checkContiguous(chapters, text: text)
+    }
+
+    /// 神藏 repeats two headings on the next line, indented and with another number.
+    @Test func novelRepeatedHeadingIsNotAnotherChapter() {
+        let text = "第1章甲\n\(body)第2章捐献\n　　第四章捐献\n\(body)第3章乙\n第3章乙\n\(body)"
+        let chapters = ChapterIndexer.index(text: text, bookTitle: "小说")
+        #expect(chapters.map(\.title) == ["第1章 甲", "第2章 捐献", "第3章 乙"])
+        checkContiguous(chapters, text: text)
+    }
+
+    @Test func novelSentencesStartingWithAChapterNumberStayBodyText() {
+        let text = "第1章甲\n\(body)第2章乙\n第2章说的是另一件事。\n\(body)　　第一章里提过\n\(body)第3章丙\n\(body)"
+        let chapters = ChapterIndexer.index(text: text, bookTitle: "小说")
+        #expect(chapters.map(\.title) == ["第1章 甲", "第2章 乙", "第3章 丙"])
+    }
+
+    @Test func canonTextWithNumberedLessonsIsNotANovel() {
+        let text = "大正藏 No. 2132 悉昙字记\n\n　　第二章\n\(body)　　第三章\n\(body)　　第四章\n\(body)"
+        #expect(ChapterIndexer.index(text: text, bookTitle: "悉昙字记").map(\.title) == ["悉昙字记"])
+    }
+
+    @Test func novelChapterTextKeepsItsNumber() {
+        let text = "第1章甲\n\(body)第2章乙\n\(body)第3章丙\n\(body)"
+        let chapters = ChapterIndexer.index(text: text, bookTitle: "小说")
+        let rendered = ChapterRenderer.render(fullText: text, chapters: chapters, span: 1..<2, hasFrontMatter: false)
+        #expect(rendered.text.hasPrefix("第2章乙\n"))
+        #expect(rendered.spans == [StyledSpan(kind: .chapterHeading, range: NSRange(location: 0, length: 4))])
+    }
+
     @Test func emptyTextYieldsSingleEmptyChapter() {
         #expect(ChapterIndexer.index(text: "", bookTitle: "空") == [ChapterRange(title: "空", startOffset: 0, endOffset: 0, sections: [])])
     }

@@ -29,7 +29,8 @@ public struct ChapterRange: Equatable, Sendable, Codable {
 }
 
 public enum ChapterIndexer {
-    public static let chapterMarkPattern = #"^第\d+章\s*"#
+    /// The canon's heading mark. It is always numbered 0; a real number means a novel's own heading, which is text.
+    public static let chapterMarkPattern = #"^第0章\s*"#
     public static let oversizeLimit = 120_000
     static let partTarget = 100_000
     static let partSearchWindow = 20_000
@@ -44,6 +45,8 @@ public enum ChapterIndexer {
     private static let unmarkedJuan = try! NSRegularExpression(
         pattern: #"^.{0,30}(卷第[一二三四五六七八九十百千〇零]+|卷[上中下])$"#)
     private static let headerTitleLine = try! NSRegularExpression(pattern: #"^(大正藏\s*)?No\.\s*\S+"#)
+    private static let novelHeading = try! NSRegularExpression(
+        pattern: #"^([\s　]*)(第(?:\d+|[一二三四五六七八九十百千万零〇两]+)章)[\s　]*([^。]*)$"#)
     private static let juanCountLine = try! NSRegularExpression(pattern: #"^\d+卷$"#)
 
     // MARK: - Public helpers
@@ -82,6 +85,9 @@ public enum ChapterIndexer {
 
         let lines = enumerateLines(ns)
         let hasMarks = lines.contains { matches(markRegex, $0.text) }
+        if !hasMarks, let chapters = novelChapters(lines, total: total) {
+            return chapters.flatMap { splitOversized($0, in: ns) }
+        }
 
         var juanHeadings: [(title: String, key: String, start: Int)] = []
         var sections: [Section] = []
@@ -126,6 +132,58 @@ public enum ChapterIndexer {
         chapters = mergeShort(chapters)
         chapters = chapters.flatMap { splitOversized($0, in: ns) }
         return assign(sections: sections, to: chapters)
+    }
+
+    // MARK: - Novels
+
+    static let minNovelHeadings = 3
+
+    /// One chapter per 第N章 heading, number kept, or nil when the text has too few of them to be a novel.
+    private static func novelChapters(_ lines: [Line], total: Int) -> [ChapterRange]? {
+        // 2132 悉昙字记 numbers its lessons 第二章…; a text with the canon's "No. 2132" header is never a novel.
+        if let first = lines.lazy.map({ normalise($0.text) }).first(where: { !$0.isEmpty }), matches(headerTitleLine, first) {
+            return nil
+        }
+        var flush: [(title: String, line: Int)] = []
+        var indented: [(title: String, line: Int)] = []
+        for (i, line) in lines.enumerated() {
+            let ns = line.text as NSString
+            // Cheap test first: nearly every line of a multi-megabyte novel is body text.
+            guard ns.length <= 2 * maxHeadingLength, line.text.contains("章"),
+                  let m = novelHeading.firstMatch(in: line.text, range: NSRange(location: 0, length: ns.length)) else { continue }
+            let name = normalise(ns.substring(with: m.range(at: 3)))
+            if name.count > maxHeadingLength { continue }
+            let number = ns.substring(with: m.range(at: 2))
+            let heading = (title: name.isEmpty ? number : "\(number) \(name)", line: i)
+            if m.range(at: 1).length == 0 { flush.append(heading) } else { indented.append(heading) }
+        }
+        // Where headings start at the margin, an indented 第N章 is body text or a repeat of the heading above it.
+        let candidates = flush.count >= minNovelHeadings ? flush : indented
+        guard candidates.count >= minNovelHeadings else { return nil }
+
+        // A heading right after another, with nothing but blank lines between, repeats it.
+        var headings: [(title: String, line: Int)] = []
+        var previousLine: Int?
+        for h in candidates {
+            if let p = previousLine, lines[(p + 1)..<h.line].allSatisfy({ normalise($0.text).isEmpty }) {
+                previousLine = h.line
+                continue
+            }
+            headings.append(h)
+            previousLine = h.line
+        }
+
+        let frontMatter = hasFrontMatterContent(Array(lines[..<headings[0].line]))
+        var chapters: [ChapterRange] = []
+        for (i, h) in headings.enumerated() {
+            let start = (i == 0 && !frontMatter) ? 0 : lines[h.line].start
+            let end = i + 1 < headings.count ? lines[headings[i + 1].line].start : total
+            chapters.append(ChapterRange(title: h.title, startOffset: start, endOffset: end, sections: []))
+        }
+        if frontMatter {
+            chapters.insert(ChapterRange(title: "卷首", startOffset: 0, endOffset: chapters[0].startOffset, sections: []), at: 0)
+        }
+        return chapters
     }
 
     // MARK: - Steps

@@ -60,7 +60,7 @@ public struct RenderedChapter: Sendable {
 
 public enum ChapterRenderer {
     /// Only ASCII whitespace after the mark is removed; the full-width indent that follows belongs to the text.
-    private static let markRegex = try! NSRegularExpression(pattern: #"^第\d+章[ \t]*"#, options: [.anchorsMatchLines])
+    private static let markRegex = try! NSRegularExpression(pattern: #"^第0章[ \t]*"#, options: [.anchorsMatchLines])
 
     /// Part 2 onwards of an oversized 卷 split by the indexer: "…（2/3）".
     private static let continuationTitle = try! NSRegularExpression(pattern: #"（([2-9]|[1-9]\d+)/\d+）$"#)
