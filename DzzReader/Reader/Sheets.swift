@@ -1,3 +1,4 @@
+import DzzCore
 import SwiftData
 import SwiftUI
 import UIKit
@@ -7,6 +8,11 @@ import UIKit
 struct ChapterListSheet: View {
     let vm: ReaderViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    /// Built when the first character is typed, so opening a long 目录 stays quick.
+    @State private var search: TocSearch?
+    /// What the query found, or nil to list everything.
+    @State private var matches: [TocSearch.Entry]?
 
     /// Chapters and sections share one list, so plain indices would clash and `scrollTo` would find the wrong row.
     private enum RowID: Hashable {
@@ -19,11 +25,22 @@ struct ChapterListSheet: View {
         return .chapter(vm.chapterIndex)
     }
 
+    private var entries: [TocSearch.Entry] {
+        matches ?? vm.chapters.indices.map { .init(chapter: $0, sections: Array(vm.chapters[$0].sections.indices)) }
+    }
+
+    private func runSearch() {
+        let search = search ?? TocSearch(titles: vm.chapters.map { ($0.title, $0.sections.map(\.title)) })
+        self.search = search
+        matches = search.matches(query)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
-                    ForEach(vm.chapters.indices, id: \.self) { index in
+                    ForEach(entries, id: \.chapter) { entry in
+                        let index = entry.chapter
                         let chapter = vm.chapters[index]
                         let isCurrent = index == vm.chapterIndex
                         Button {
@@ -41,7 +58,7 @@ struct ChapterListSheet: View {
                         .id(RowID.chapter(index))
                         .accessibilityIdentifier("chapter-\(index)")
 
-                        ForEach(chapter.sections.indices, id: \.self) { s in
+                        ForEach(entry.sections, id: \.self) { s in
                             let section = chapter.sections[s]
                             let isCurrentSection = isCurrent && vm.currentSectionIndex == s
                             Button {
@@ -60,15 +77,32 @@ struct ChapterListSheet: View {
                     }
                 }
                 .listStyle(.plain)
-                .onAppear { proxy.scrollTo(currentRow, anchor: .center) }
+                .accessibilityIdentifier("tocList")
+                .overlay {
+                    if matches?.isEmpty == true { ContentUnavailableView.search(text: query) }
+                }
+                .onAppear {
+                    proxy.scrollTo(currentRow, anchor: .center)
+                    // The list has no size yet, so that only brings the row to the bottom edge; centre it once laid out.
+                    DispatchQueue.main.async { proxy.scrollTo(currentRow, anchor: .center) }
+                }
+                .onChange(of: query) { runSearch() }
+                .onChange(of: matches) { _, matches in
+                    // Results start at the top; clearing the box goes back to the current place.
+                    if let matches {
+                        if let first = matches.first { proxy.scrollTo(RowID.chapter(first.chapter), anchor: .top) }
+                    } else {
+                        proxy.scrollTo(currentRow, anchor: .center)
+                    }
+                }
             }
+            .tocSearchBox(text: $query)
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 }
 

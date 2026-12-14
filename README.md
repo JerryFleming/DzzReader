@@ -61,6 +61,10 @@ cd .. && xcodebuild test -project DzzReader.xcodeproj -scheme DzzReader \
 - Chapters longer than 120,000 UTF-16 units are split into parts titled `…（1/3）`.
 - Persisted offsets are source-text offsets; the rendered text only drops the mark prefixes.
 
+## 目录 search
+
+Both 目录 sheets (books and chanting texts) have a search box on top that looks only at the titles listed there, ignoring 繁/简 (`DzzCore/TocSearch.swift`). A matching 品 is listed under its 卷; clearing the box returns to the current place.
+
 ## Reading modes
 
 - Books up to 300,000 UTF-16 units (`LoadedBook.wholeBookLimit`, about 97% of the corpus) are rendered as one continuous document; chapters are just positions in it, and the chapter shown in the chrome is whichever one is at the top of the screen.

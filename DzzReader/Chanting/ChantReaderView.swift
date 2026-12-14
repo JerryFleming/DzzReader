@@ -293,32 +293,14 @@ struct ChantReaderView: View {
     }
 
     private var contents: some View {
-        NavigationStack {
-            List(document?.titleRows ?? []) { row in
-                Button {
-                    // Bring the passage to the top: the lazy stack has not built far-off rows, so scrolling straight
-                    // to a block inside one does nothing. The highlight then moves down from the top as usual.
-                    jump = ChantJump(row: row.id)
-                    if autoScrolling { highlight = units?.firstStop(inOrAfterRow: row.id) }
-                    showContents = false
-                    showChrome = false
-                } label: {
-                    HStack {
-                        Text(row.text).foregroundStyle(.primary)
-                        Spacer()
-                        if row.id == document?.titleRow(atOrBefore: topRow ?? 0)?.id {
-                            Image(systemName: "checkmark").foregroundStyle(.tint)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("目录")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { showContents = false } }
-            }
+        ChantContentsSheet(rows: document?.titleRows ?? [],
+                           currentID: document?.titleRow(atOrBefore: topRow ?? 0)?.id) { row in
+            // Bring the passage to the top: the lazy stack has not built far-off rows, so scrolling straight
+            // to a block inside one does nothing. The highlight then moves down from the top as usual.
+            jump = ChantJump(row: row.id)
+            if autoScrolling { highlight = units?.firstStop(inOrAfterRow: row.id) }
+            showChrome = false
         }
-        .presentationDetents([.medium, .large])
     }
 
     // MARK: Script

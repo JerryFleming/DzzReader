@@ -78,30 +78,9 @@ struct ShelfView: View {
     /// Search field with the import and download buttons beside it, in place of the navigation bar.
     private var topBar: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                // Enter (the search key) and the keyboard's 完成 bar are the only ways to dismiss.
-                DoneBarTextField(placeholder: "搜索经名或经号", text: $searchText, focused: $searchFocused,
-                                 returnKey: .search) { endSearchFocus() }
-                    .accessibilityIdentifier("shelfSearchField")
-                    .accessibilityAddTraits(.isSearchField)
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .foregroundStyle(.secondary)
-                .opacity(searchText.isEmpty ? 0 : 1)
-                .disabled(searchText.isEmpty)
-                .accessibilityLabel("清除")
-                .accessibilityHidden(searchText.isEmpty)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(Color(.tertiarySystemFill), in: Capsule())
-            .contentShape(Capsule())
-            .onTapGesture { searchFocused = true }
+            // Enter (the search key) and the keyboard's 完成 bar are the only ways to dismiss.
+            SearchBox(placeholder: "搜索经名或经号", text: $searchText, focused: $searchFocused,
+                      fieldIdentifier: "shelfSearchField") { endSearchFocus() }
             .onChange(of: searchFocused) { _, focused in
                 if focused { keepSearchFocus = true }
             }
