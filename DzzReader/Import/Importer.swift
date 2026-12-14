@@ -17,16 +17,44 @@ enum ImportError: Error, LocalizedError {
 /// Copies txt files into Documents/Imported as UTF-8 and registers them as books.
 @MainActor
 enum Importer {
-    static var importedDirectory: URL {
+    nonisolated static var importedDirectory: URL {
         let url = URL.documentsDirectory.appending(path: "Imported")
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 
-    private static let headerTitle = try! NSRegularExpression(pattern: #"^(?:大正藏\s*)?No\.\s*\S+\s+(.+)$"#)
+    nonisolated private static let headerTitle = try! NSRegularExpression(pattern: #"^(?:大正藏\s*)?No\.\s*\S+\s+(.+)$"#)
 
+    /// What `importFile` needs from the file, worked out off the main thread.
+    private struct Prepared: Sendable {
+        let id: String
+        let title: String
+        let relativePath: String
+        let byteSize: Int
+        let encodingName: String
+        let chapters: [ChapterRange]
+    }
+
+    /// The file is read, stored and indexed in the background, so the app stays responsive during a big import.
     @discardableResult
-    static func importFile(at url: URL, context: ModelContext) throws -> Book {
+    static func importFile(at url: URL, context: ModelContext) async throws -> Book {
+        let file = try await Task.detached(priority: .userInitiated) { try prepare(url) }.value
+        let book = Book(id: file.id, title: file.title, source: .imported, relativePath: file.relativePath,
+                        section: nil, juanCount: nil, author: nil, catalogOrder: 0,
+                        byteSize: file.byteSize, encodingName: file.encodingName)
+        book.chapters = file.chapters
+        book.indexedByteSize = file.byteSize
+        context.insert(book)
+        try context.save()
+
+        // Files handed over by other apps land in Documents/Inbox; the copy is ours now, so tidy up.
+        if url.path.contains("/Inbox/") {
+            try? FileManager.default.removeItem(at: url)
+        }
+        return book
+    }
+
+    nonisolated private static func prepare(_ url: URL) throws -> Prepared {
         let name = url.lastPathComponent
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
@@ -46,19 +74,9 @@ enum Importer {
         try utf8.write(to: destination, options: .atomic)
 
         let title = titleFor(text: decoded.text, filename: name)
-        let book = Book(id: id, title: title, source: .imported, relativePath: relativePath,
-                        section: nil, juanCount: nil, author: nil, catalogOrder: 0,
-                        byteSize: utf8.count, encodingName: decoded.encodingName)
-        book.chapters = ChapterIndexer.index(text: decoded.text, bookTitle: title)
-        book.indexedByteSize = utf8.count
-        context.insert(book)
-        try context.save()
-
-        // Files handed over by other apps land in Documents/Inbox; the copy is ours now, so tidy up.
-        if url.path.contains("/Inbox/") {
-            try? FileManager.default.removeItem(at: url)
-        }
-        return book
+        return Prepared(id: id, title: title, relativePath: relativePath, byteSize: utf8.count,
+                        encodingName: decoded.encodingName,
+                        chapters: ChapterIndexer.index(text: decoded.text, bookTitle: title))
     }
 
     /// Removes books from the shelf along with their files (imported or downloaded), progress and bookmarks.
@@ -76,7 +94,7 @@ enum Importer {
     }
 
     /// Title from the canon header line when present, else the filename without extension.
-    static func titleFor(text: String, filename: String) -> String {
+    nonisolated static func titleFor(text: String, filename: String) -> String {
         let fallback = (filename as NSString).deletingPathExtension
         guard let firstLine = text.split(separator: "\n", omittingEmptySubsequences: true)
             .map({ ChapterIndexer.normalise($0) }).first(where: { !$0.isEmpty }) else { return fallback }

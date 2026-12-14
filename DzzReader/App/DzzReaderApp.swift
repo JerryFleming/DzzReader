@@ -33,6 +33,7 @@ struct RootView: View {
     @State private var tab = AppTab.shelf
     @State private var importRequested = false
     @State private var importErrors: [String] = []
+    @State private var importsRunning = 0
     @State private var settings = ReaderSettings()
     @AppStorage("share.quote") private var shareMarkup = QuoteScript.sample
     @State private var quoteInbox = QuoteInbox()
@@ -80,6 +81,20 @@ struct RootView: View {
                 ProgressView("正在整理书架…")
             }
         }
+        // Covers the tab bar too: switching tabs just as the imported book opens would leave that tab without its bar.
+        .overlay {
+            if importsRunning > 0 {
+                ZStack {
+                    Color.black.opacity(0.15).ignoresSafeArea()
+                    ProgressView("正在导入…")
+                        .padding(24)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {}
+                .accessibilityAddTraits(.isModal)
+            }
+        }
         .task {
             do {
                 try ChantLibrary.syncBundled(context: context)
@@ -90,7 +105,7 @@ struct RootView: View {
         }
         .fileImporter(isPresented: $importRequested, allowedContentTypes: [.plainText], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): importFiles(urls)
+            case .success(let urls): Task { await importFiles(urls) }
             case .failure(let error): importErrors = [error.localizedDescription]
             }
         }
@@ -100,7 +115,7 @@ struct RootView: View {
             if type?.conforms(to: .json) == true {
                 importChantFile(url)
             } else if type?.conforms(to: .plainText) == true {
-                importFiles([url])
+                Task { await importFiles([url]) }
             } else {
                 importErrors = ["「\(url.lastPathComponent)」不是 txt 或 JSON 文件。"]
             }
@@ -112,12 +127,14 @@ struct RootView: View {
         }
     }
 
-    private func importFiles(_ urls: [URL]) {
+    private func importFiles(_ urls: [URL]) async {
+        importsRunning += 1
+        defer { importsRunning -= 1 }
         var imported: [Book] = []
         var errors: [String] = []
         for url in urls {
             do {
-                imported.append(try Importer.importFile(at: url, context: context))
+                imported.append(try await Importer.importFile(at: url, context: context))
             } catch {
                 errors.append(error.localizedDescription)
             }
