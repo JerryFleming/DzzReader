@@ -44,4 +44,34 @@ import UIKit
         view.layoutIfNeeded()
         #expect(darkest(view, strip(2)) > 0.99)
     }
+
+    /// Every line of a sentence that fills several lines has the highlight behind it.
+    @Test(arguments: [(14.0, 1.2), (20.0, 1.6), (20.0, 2.2), (28.0, 1.6), (40.0, 1.2)], [2, 3, 5, 8, 12])
+    func everyLineOfALongSentenceIsHighlighted(style: (size: Double, spacing: Double), lines: Int) throws {
+        let view = ChapterTextView.ReaderTextView(usingTextLayoutManager: false)
+        view.layoutManager.delegate = view
+        view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        view.textContainer.lineFragmentPadding = 0
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = (style.spacing - 1) * style.size
+        let perLine = Int((390 - 40) / style.size)
+        let text = String(repeating: "佛", count: perLine * (lines - 1) + 3)
+        view.attributedText = NSAttributedString(string: "　　" + text, attributes: [
+            .font: UIFont.systemFont(ofSize: style.size), .paragraphStyle: paragraph,
+        ])
+        view.horizontalMargin = 20
+        view.spokenRange = NSRange(location: 2, length: (text as NSString).length)
+        view.layoutIfNeeded()
+        let path = try #require(view.spokenHighlightPath)
+        var missing: [Int] = [], count = 0
+        let glyphs = NSRange(location: 0, length: view.layoutManager.numberOfGlyphs)
+        view.layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, range, _ in
+            let last = view.layoutManager.boundingRect(forGlyphRange: NSRange(location: NSMaxRange(range) - 1, length: 1), in: view.textContainer)
+            let point = CGPoint(x: last.midX + view.textContainerInset.left, y: used.midY + view.textContainerInset.top)
+            if !path.contains(point) { missing.append(count) }
+            count += 1
+        }
+        #expect(count >= lines - 1)   // about: the font decides how many characters fit
+        #expect(missing.isEmpty, "of \(count) lines")
+    }
 }

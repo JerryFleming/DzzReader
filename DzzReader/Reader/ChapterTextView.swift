@@ -158,6 +158,7 @@ struct ChapterTextView: UIViewRepresentable {
         /// Made on first use: `UITextView(usingTextLayoutManager:)` skips a subclass's property initialisers,
         /// so a layer created in the declaration would be nil here.
         private var spokenHighlight: CAShapeLayer?
+        var spokenHighlightPath: CGPath? { spokenHighlight?.path }
 
         override func layoutSubviews() {
             super.layoutSubviews()
@@ -179,8 +180,9 @@ struct ChapterTextView: UIViewRepresentable {
             guard NSMaxRange(range) <= textStorage.length else { return nil }
             let path = CGMutablePath()
             let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                                                  in: textContainer) { rect, _ in
+            // Line by line: enumerateEnclosingRects merges full lines into one tall rect.
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, container, lineGlyphs, _ in
+                let rect = self.layoutManager.boundingRect(forGlyphRange: NSIntersectionRange(lineGlyphs, glyphs), in: container)
                 let line = rect.offsetBy(dx: self.textContainerInset.left, dy: self.textContainerInset.top)
                 let band = (self.glyphBand(around: line) ?? line).insetBy(dx: -2, dy: 0)
                 guard band.width > 0, band.height > 0 else { return }
