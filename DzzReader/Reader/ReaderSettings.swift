@@ -28,7 +28,8 @@ final class ReaderSettings {
     /// Auto-scroll speed in points per second.
     static let autoScrollSpeedRange: ClosedRange<Double> = 5...150
 
-    /// 朗读 speed as an `AVSpeechUtterance.rate` (0.5 is the voice's normal speed).
+    static let normalSpeechRate = 0.5
+    /// 朗读 speed as an `AVSpeechUtterance.rate`.
     static let speechRateRange: ClosedRange<Double> = 0.3...0.65
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -53,7 +54,7 @@ final class ReaderSettings {
         margin = defaults.object(forKey: "reader.margin") as? Double ?? 20
         script = ScriptChoice(rawValue: defaults.string(forKey: "reader.script") ?? "") ?? .original
         autoScrollSpeed = defaults.object(forKey: "reader.autoScrollSpeed") as? Double ?? 30
-        speechRate = defaults.object(forKey: "reader.speechRate") as? Double ?? 0.5
+        speechRate = defaults.object(forKey: "reader.speechRate") as? Double ?? Self.normalSpeechRate
     }
 
     var snapshot: Snapshot {

@@ -20,6 +20,7 @@ Approved by the owner on 2026-12-16.
 - Continues into the next chapter; stops with 已读完 at the end of the book. The spoken sentence is the saved position.
 - Keeps reading when the screen is locked or another app is in front (`UIBackgroundModes: audio`), with play/pause on the lock screen. It pauses other audio. Calls and unplugged headphones pause it.
 - Leaving the reader (back, or another tab) pauses it and releases the audio session.
+- A short pause after a sentence, longer between verse lines, longest between paragraphs (`SpeechText.pause`), scaled with the speed. The gap between two half-verses is spoken as a comma.
 - Built-in Mandarin voice, the best quality installed. Text is converted to simplified for speaking, and words it misreads are replaced by homophones (`SpeechText.homophones`).
 
 ## Parts

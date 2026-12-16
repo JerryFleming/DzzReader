@@ -9,8 +9,9 @@ enum SpeechCommand: Sendable { case play, pause, toggle }
 protocol SpeechOutput: AnyObject {
     var isAvailable: Bool { get }
     var onCommand: ((SpeechCommand) -> Void)? { get set }
-    /// Speaks `text`, replacing anything still being spoken. `onFinish` runs only when it was spoken to the end.
-    func speak(_ text: String, rate: Double, title: String, subtitle: String, onFinish: @escaping () -> Void)
+    /// Speaks `text` after `pause` seconds, replacing anything still being spoken. `onFinish` runs only when it was
+    /// spoken to the end.
+    func speak(_ text: String, rate: Double, pause: Double, title: String, subtitle: String, onFinish: @escaping () -> Void)
     /// Stops speaking but keeps the lock-screen controls, so play can be pressed there.
     func pause()
     /// Stops speaking and lets other apps have the audio back.
@@ -47,7 +48,7 @@ final class SystemSpeech: NSObject, SpeechOutput, AVSpeechSynthesizerDelegate {
         return better.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: "zh-CN")
     }
 
-    func speak(_ text: String, rate: Double, title: String, subtitle: String, onFinish: @escaping () -> Void) {
+    func speak(_ text: String, rate: Double, pause: Double, title: String, subtitle: String, onFinish: @escaping () -> Void) {
         silence()
         guard activate() else {
             // The audio is taken, e.g. by a call. Not at once: the caller is still in the middle of resuming.
@@ -58,6 +59,7 @@ final class SystemSpeech: NSObject, SpeechOutput, AVSpeechSynthesizerDelegate {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
         utterance.rate = Float(rate)
+        utterance.preUtteranceDelay = pause
         current = utterance
         self.onFinish = onFinish
         synthesizer.speak(utterance)

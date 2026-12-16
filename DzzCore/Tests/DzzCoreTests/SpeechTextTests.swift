@@ -64,4 +64,51 @@ import Testing
         #expect(SpeechText.spoken("摩诃般若") == "摩诃波惹")
         #expect(SpeechText.spoken("一般若干") == "一般若干")
     }
+
+    @Test(arguments: [
+        ("实相无相", "实象无象"), ("若见诸相非相", "若见诸象非象"), ("三十二相。", "三十二象。"),   // xiàng
+        ("楞伽", "楞茄"), ("補特伽羅", "补特茄罗"), ("僧伽", "僧茄"), ("摩睺罗伽", "摩侯罗茄"),        // qié
+        ("阿兰若", "阿兰惹"), ("调伏其心", "条伏其心"), ("调御丈夫", "条御丈夫"), ("乐说辩才", "要说辩才"),
+        ("十方佛刹", "十方佛岔"), ("无著", "无浊"), ("貪著", "贪浊"), ("供養", "共养"), ("应供", "应共"),
+        ("舍利弗", "社利弗"), ("舍卫国", "社卫国"), ("精舍", "精社"), ("俱舍", "具社"),
+        ("阿僧祇", "阿僧其"), ("祇树", "其树"), ("而为说法", "而未说法"),
+    ]) func respellsMisreadTerms(term: String, spelling: String) {
+        #expect(SpeechText.spoken(term) == spelling)
+    }
+
+    @Test(arguments: ["相应", "相续", "互相", "不相离", "更相", "瑜伽", "刹那", "舍利养", "取舍", "著述", "兰花"])
+    func leavesOtherReadingsAlone(word: String) {
+        #expect(SpeechText.spoken(word) == word)
+    }
+
+    @Test func gapBetweenHalfVersesIsSpokenAsAComma() {
+        #expect(SpeechText.spoken("了达诸威仪　　如修短无实") == "了达诸威仪，如修短无实")
+        #expect(SpeechText.spoken("佛言。　善哉") == "佛言。　善哉")
+    }
+
+    /// The pauses between the sentences of `text`.
+    private func pauses(_ text: String) -> [Double] {
+        let ns = text as NSString
+        var result: [Double] = []
+        var previous: NSRange?
+        while let range = SpeechText.sentence(in: ns, from: previous.map(NSMaxRange) ?? 0, end: ns.length) {
+            if let previous { result.append(SpeechText.pause(in: ns, after: previous, before: range)) }
+            previous = range
+        }
+        return result
+    }
+
+    @Test func pausesLongerAfterAParagraphThanASentence() {
+        #expect(pauses("如是我闻。一时佛在。\n　　尔时") == [SpeechText.sentencePause, SpeechText.paragraphPause])
+    }
+
+    @Test func pausesBrieflyBetweenVerseLinesAndLongerAfterTheStanza() {
+        #expect(pauses("比丘常寂定　　除欲离生死\n住最后边身，\r\n能破于魔军\n\n佛说")
+            == [SpeechText.versePause, SpeechText.versePause, SpeechText.paragraphPause])
+    }
+
+    @Test func doesNotPauseWithinASentence() {
+        #expect(pauses("善哉；是也") == [0])
+        #expect(pauses(String(repeating: "一二三四五六七八九，", count: 20)) == [0])
+    }
 }

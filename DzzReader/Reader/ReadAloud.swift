@@ -96,10 +96,13 @@ final class ReadAloud {
     private func speakNext() {
         guard isPlaying, let reader, let sentence else { return }
         let (text, end) = reader.bodyText
-        speak(SpeechText.sentence(in: text, from: NSMaxRange(sentence), end: end))
+        let next = SpeechText.sentence(in: text, from: NSMaxRange(sentence), end: end)
+        let pause = next.map { SpeechText.pause(in: text, after: sentence, before: $0) } ?? 0
+        // A slow voice gets longer pauses, a fast one shorter.
+        speak(next, pause: pause * ReaderSettings.normalSpeechRate / reader.settings.speechRate)
     }
 
-    private func speak(_ range: NSRange?) {
+    private func speak(_ range: NSRange?, pause: Double = 0) {
         guard let reader else { return }
         guard let range else {
             reader.finishedReadingDocument()
@@ -108,6 +111,6 @@ final class ReadAloud {
         sentence = range
         reader.recordPosition(rendered: range.location)
         speech.speak(SpeechText.spoken(reader.bodyText.text.substring(with: range)), rate: reader.settings.speechRate,
-                     title: reader.book.title, subtitle: reader.chapterTitle) { [weak self] in self?.speakNext() }
+                     pause: pause, title: reader.book.title, subtitle: reader.chapterTitle) { [weak self] in self?.speakNext() }
     }
 }

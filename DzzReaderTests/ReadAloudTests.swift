@@ -10,14 +10,16 @@ import DzzCore
     var onCommand: ((SpeechCommand) -> Void)?
     private(set) var spoken: [String] = []
     private(set) var rates: [Double] = []
+    private(set) var pauses: [Double] = []
     private(set) var ended = 0
     private var onFinish: (() -> Void)?
 
     var isSpeaking: Bool { onFinish != nil }
 
-    func speak(_ text: String, rate: Double, title: String, subtitle: String, onFinish: @escaping () -> Void) {
+    func speak(_ text: String, rate: Double, pause: Double, title: String, subtitle: String, onFinish: @escaping () -> Void) {
         spoken.append(text)
         rates.append(rate)
+        pauses.append(pause)
         self.onFinish = onFinish
     }
     func pause() { onFinish = nil }
@@ -88,6 +90,21 @@ import DzzCore
         #expect(s.speech.isSpeaking)
         #expect(s.vm.readAloud.sentence == sentence)
         #expect(s.speech.rates.last == 0.6)
+    }
+
+    @Test func pausesBetweenSentencesButNotWhenStartingOrResuming() async throws {
+        let s = try await setUp()
+        s.vm.settings.speechRate = 0.6
+        s.openPanel()
+        s.vm.readAloud.toggle()
+        let first = try #require(s.vm.readAloud.sentence)
+        s.speech.finish()
+        let second = try #require(s.vm.readAloud.sentence)
+        let pause = SpeechText.pause(in: s.vm.bodyText.text, after: first, before: second)
+        #expect(pause > 0)
+        s.vm.showChrome = true
+        s.vm.showChrome = false
+        #expect(s.speech.pauses == [0, pause * 0.5 / 0.6, 0])   // shorter when the voice is faster
     }
 
     @Test func resumesFromTheScreenAfterScrollingWhilePaused() async throws {
