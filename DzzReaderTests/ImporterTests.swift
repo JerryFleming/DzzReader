@@ -35,6 +35,16 @@ import DzzCore
         try Importer.delete(book, context: context)
     }
 
+    @Test func importsSlightlyDamagedGB18030AsUTF8() async throws {
+        let text = String(repeating: "如是我闻，一时佛在舍卫国。\n", count: 10)
+        let half = text.data(using: TextDecoder.gb18030)!
+        let url = try write(half + Data([0xFF]) + half, name: "残卷.txt")
+        let book = try await Importer.importFile(at: url, context: context)
+        defer { try? Importer.delete(book, context: context) }
+        #expect(book.encodingName == "gb18030")
+        #expect(try String(contentsOf: book.fileURL, encoding: .utf8) == text + "\u{FFFD}" + text)
+    }
+
     @Test func importsGB18030UsingFilenameTitle() async throws {
         let text = "佛说四十二章经\n如是我闻"
         let url = try write(text.data(using: TextDecoder.gb18030)!, name: "四十二章经.txt")
