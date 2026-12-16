@@ -23,21 +23,28 @@ final class ReaderViewModel {
     /// SOURCE offset within the current chapter of the first visible character. This is what gets persisted.
     private(set) var visibleSourceOffset = 0
     var scrollTarget: Int?                   // rendered offset handed to the text view
-    var showChrome = false
+    var showChrome = false { didSet { readAloud.sync() } }
     var autoScrolling = false {
-        didSet { if !autoScrolling { flushProgress() } }
+        didSet {
+            readAloud.sync()
+            if !autoScrolling { flushProgress() }
+        }
     }
+    let readAloud: ReadAloud
     var error: String?
     var toast: String?
 
     private var scheme: ColorScheme = .light
     private let wholeBookLimit: Int
 
-    init(book: Book, context: ModelContext, settings: ReaderSettings, wholeBookLimit: Int = LoadedBook.wholeBookLimit) {
+    init(book: Book, context: ModelContext, settings: ReaderSettings, wholeBookLimit: Int = LoadedBook.wholeBookLimit,
+         speech: SpeechOutput? = nil) {
         self.book = book
         self.context = context
         self.settings = settings
         self.wholeBookLimit = wholeBookLimit
+        readAloud = ReadAloud(speech: speech ?? SystemSpeech())
+        readAloud.reader = self
     }
 
     // MARK: Derived
@@ -100,6 +107,12 @@ final class ReaderViewModel {
     private var bodyLength: Int {
         attributed.length - AttributedChapterBuilder.footerLength(for: nextDocumentTitle)
     }
+
+    /// The document's text as shown, and where it ends (the 下一卷 / 全书完 footer follows).
+    var bodyText: (text: NSString, end: Int) { (attributed.string as NSString, max(bodyLength, 0)) }
+
+    /// Rendered offset of the reading position.
+    var visibleRenderedOffset: Int { renderedOffset(chapter: chapterIndex, sourceOffset: visibleSourceOffset) }
 
     // MARK: Offsets
 
@@ -167,6 +180,12 @@ final class ReaderViewModel {
 
     /// Scrolling (auto-scroll, a swipe, or a pull) ran past the end of the document.
     func reachedEnd() {
+        if nextDocumentTitle == nil, readAloud.isOn { return }   // the voice decides when the book is finished
+        finishedReadingDocument()
+    }
+
+    /// Opens the next document, or stops auto-scroll at the end of the book.
+    func finishedReadingDocument() {
         if nextDocumentTitle != nil {
             go(toChapter: document.upperBound)
         } else if autoScrolling {
@@ -179,7 +198,8 @@ final class ReaderViewModel {
     func reachedStart() {
         guard previousDocumentTitle != nil else { return }
         let index = document.lowerBound - 1
-        go(toChapter: index, sourceOffset: chapters[index].length)
+        // From its last screen the voice would run straight back into this chapter, so it starts at the top.
+        go(toChapter: index, sourceOffset: readAloud.isPlaying ? 0 : chapters[index].length)
     }
 
     private func show(chapter index: Int, sourceOffset: Int) {
@@ -193,8 +213,9 @@ final class ReaderViewModel {
         }
         chapterIndex = index
         visibleSourceOffset = min(max(sourceOffset, 0), chapters[index].length)
-        scrollTarget = renderedOffset(chapter: index, sourceOffset: visibleSourceOffset)
+        scrollTarget = visibleRenderedOffset
         persistProgress()
+        readAloud.positionChanged()
     }
 
     // MARK: Appearance
@@ -213,7 +234,13 @@ final class ReaderViewModel {
 
     // MARK: Progress
 
+    /// The text view reports its top line. While 朗读 plays, the spoken sentence is the position instead.
     func recordVisibleRenderedOffset(_ renderedOffset: Int) {
+        guard !readAloud.isPlaying else { return }
+        recordPosition(rendered: renderedOffset)
+    }
+
+    func recordPosition(rendered renderedOffset: Int) {
         guard rendered != nil else { return }
         let position = position(forRendered: renderedOffset)
         guard position.chapter != chapterIndex || position.offset != visibleSourceOffset else { return }

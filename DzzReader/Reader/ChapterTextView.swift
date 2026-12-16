@@ -20,6 +20,9 @@ struct ChapterTextView: UIViewRepresentable {
     let margin: CGFloat
     @Binding var scrollTarget: Int?          // rendered offset to place at the top; cleared after scrolling
     var autoScrollSpeed: Double?             // points per second; nil when auto-scroll is off or paused
+    var spokenRange: NSRange? = nil          // the sentence 朗读 is at, highlighted
+    var followsSpeech = false                // scroll to keep that sentence on screen
+    var onUserScroll: () -> Void = {}        // the reader dragged or paged the text
     var onVisibleOffsetChanged: (Int) -> Void
     var onNextChapter: () -> Void
     var onAddBookmark: (NSRange, String) -> Void
@@ -111,6 +114,7 @@ struct ChapterTextView: UIViewRepresentable {
         }
 
         coordinator.setAutoScroll(speed: autoScrollSpeed)
+        coordinator.showSpeech(spokenRange, follow: followsSpeech)
     }
 
     // MARK: - Text view
@@ -142,6 +146,47 @@ struct ChapterTextView: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             updateInsets()
+        }
+
+        // MARK: Spoken sentence
+
+        /// The sentence 朗读 is at. Drawn on a view behind the text: a background attribute would edit the text
+        /// storage, which lays the text out again.
+        var spokenRange: NSRange? {
+            didSet { if spokenRange != oldValue { setNeedsLayout() } }
+        }
+        /// Made on first use: `UITextView(usingTextLayoutManager:)` skips a subclass's property initialisers,
+        /// so a layer created in the declaration would be nil here.
+        private var spokenHighlight: CAShapeLayer?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard spokenRange != nil || spokenHighlight?.path != nil else { return }
+            let highlight = spokenHighlight ?? CAShapeLayer()
+            if spokenHighlight == nil {
+                spokenHighlight = highlight
+                layer.insertSublayer(highlight, at: 0)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            highlight.fillColor = tintColor.withAlphaComponent(0.14).resolvedColor(with: traitCollection).cgColor
+            highlight.path = spokenRange.flatMap(highlightPath)
+            CATransaction.commit()
+        }
+
+        /// The glyph bands of every line `range` covers, in view coordinates.
+        private func highlightPath(for range: NSRange) -> CGPath? {
+            guard NSMaxRange(range) <= textStorage.length else { return nil }
+            let path = CGMutablePath()
+            let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                                  in: textContainer) { rect, _ in
+                let line = rect.offsetBy(dx: self.textContainerInset.left, dy: self.textContainerInset.top)
+                let band = (self.glyphBand(around: line) ?? line).insetBy(dx: -2, dy: 0)
+                guard band.width > 0, band.height > 0 else { return }
+                path.addRoundedRect(in: band, cornerWidth: min(4, band.width / 2), cornerHeight: min(4, band.height / 2))
+            }
+            return path
         }
 
         override func safeAreaInsetsDidChange() {
@@ -375,6 +420,7 @@ struct ChapterTextView: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             pendingTarget = nil   // the reader's finger wins over a settling jump
+            parent.onUserScroll()
         }
 
         // MARK: Screen paging
@@ -451,8 +497,52 @@ struct ChapterTextView: UIViewRepresentable {
                 }
             }
             target = min(max(target, 0), maxOffset)
+            parent.onUserScroll()
             autoY = nil
             pausedUntil = CACurrentMediaTime() + 0.5
+            view.setContentOffset(CGPoint(x: 0, y: target), animated: true)
+        }
+
+        // MARK: Read aloud
+
+        private var followedRange: NSRange?
+
+        /// Highlights the spoken sentence and, when `follow`, scrolls to each new one.
+        func showSpeech(_ range: NSRange?, follow: Bool) {
+            guard let view = reader else { return }
+            view.spokenRange = range
+            guard follow, let range else {
+                followedRange = nil
+                return
+            }
+            guard range != followedRange else { return }
+            followedRange = range
+            // After any jump this same update asked for.
+            DispatchQueue.main.async { [weak self] in self?.reveal(range) }
+        }
+
+        /// Leaves the text still while the sentence sits in the upper two thirds of the screen; otherwise brings
+        /// its first line near the top, so the text moves a good part of a screen at a time.
+        private func reveal(_ range: NSRange) {
+            guard let view = reader, followedRange == range, !view.isTracking, !view.isDragging,
+                  range.length > 0, NSMaxRange(range) <= view.textStorage.length else { return }
+            let layout = view.layoutManager
+            layout.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
+            guard let first = view.line(forGlyphAt: layout.glyphIndexForCharacter(at: range.location)),
+                  let last = view.line(forGlyphAt: layout.glyphIndexForCharacter(at: NSMaxRange(range) - 1)) else { return }
+            let indicator = view.verticalScrollIndicatorInsets   // mirrors the window safe area
+            let visible = max(view.bounds.height - indicator.top - indicator.bottom, 1)
+            let top = view.contentOffset.y - ReaderTextView.topPadding   // container y at the top of the visible band
+            let fits = last.rect.maxY <= top + visible
+            if first.rect.minY >= top - 1, fits, first.rect.minY <= top + visible * 2 / 3 { return }
+            if first.rect.minY < top - visible || first.rect.minY > top + visible * 2 {
+                scroll(toRenderedOffset: range.location)   // far away, e.g. back from the lock screen
+                return
+            }
+            let maxOffset = max(view.contentSize.height - view.bounds.height, 0)
+            let target = min(max(first.rect.minY + ReaderTextView.topPadding - visible * 0.12, 0), maxOffset)
+            guard abs(target - view.contentOffset.y) > 1 else { return }
+            pendingTarget = nil
             view.setContentOffset(CGPoint(x: 0, y: target), animated: true)
         }
 

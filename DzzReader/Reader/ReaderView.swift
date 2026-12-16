@@ -39,7 +39,10 @@ struct ReaderView: View {
                     tintColor: theme.foreground(for: scheme).withAlphaComponent(0.8),
                     margin: vm.settings.margin,
                     scrollTarget: $vm.scrollTarget,
-                    autoScrollSpeed: isAutoScrollRunning ? vm.settings.autoScrollSpeed : nil,
+                    autoScrollSpeed: isAutoScrollRunning && !vm.readAloud.isOn ? vm.settings.autoScrollSpeed : nil,
+                    spokenRange: vm.readAloud.sentence,
+                    followsSpeech: vm.readAloud.isPlaying,
+                    onUserScroll: { vm.readAloud.userScrolled() },
                     onVisibleOffsetChanged: { vm.recordVisibleRenderedOffset($0) },
                     onNextChapter: { vm.next() },
                     onAddBookmark: { range, text in vm.addBookmark(renderedOffset: range.location, excerpt: text) },
@@ -60,6 +63,14 @@ struct ReaderView: View {
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
+
+            // What is being read aloud, for UI tests.
+            if let sentence = vm.readAloud.sentence {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(vm.bodyText.text.substring(with: sentence))
+                    .accessibilityIdentifier("spokenSentence")
+            }
 
             if vm.showChrome && vm.loaded != nil {
                 chrome
@@ -89,6 +100,7 @@ struct ReaderView: View {
         .onChange(of: isAutoScrollRunning, initial: true) { UIApplication.shared.isIdleTimerDisabled = isAutoScrollRunning }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            vm.readAloud.leave()
             vm.flushProgress()
         }
         .onChange(of: scenePhase) { if scenePhase != .active { vm.flushProgress() } }
@@ -181,16 +193,32 @@ struct ReaderView: View {
         VStack(spacing: 2) {
             HStack(spacing: 12) {
                 Image(systemName: "tortoise")
-                Slider(value: Bindable(vm.settings).autoScrollSpeed, in: ReaderSettings.autoScrollSpeedRange, step: 5)
-                    .accessibilityIdentifier("autoScrollSpeedSlider")
+                if vm.readAloud.isOn {
+                    Slider(value: Bindable(vm.settings).speechRate, in: ReaderSettings.speechRateRange, step: 0.01)
+                        .accessibilityLabel("朗读语速")
+                        .accessibilityIdentifier("speechRateSlider")
+                } else {
+                    Slider(value: Bindable(vm.settings).autoScrollSpeed, in: ReaderSettings.autoScrollSpeedRange, step: 5)
+                        .accessibilityIdentifier("autoScrollSpeedSlider")
+                }
                 Image(systemName: "hare")
-                Text("\(Int(vm.settings.autoScrollSpeed))")
+                Text("\(vm.readAloud.isOn ? Int((vm.settings.speechRate * 100).rounded()) : Int(vm.settings.autoScrollSpeed))")
                     .font(.caption).monospacedDigit()
                     .frame(minWidth: 28, alignment: .trailing)
                     .accessibilityIdentifier("autoScrollSpeedLabel")
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { vm.readAloud.toggle() }
+                } label: {
+                    Label("朗读", systemImage: vm.readAloud.isOn ? "speaker.slash" : "speaker.wave.2")
+                        .font(.footnote)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .accessibilityLabel(vm.readAloud.isOn ? "停止朗读" : "朗读")
+                .accessibilityIdentifier("readAloudButton")
             }
             .foregroundStyle(.secondary)
-            Text("自动滚动已暂停 · 轻点屏幕中央继续")
+            Text(vm.readAloud.isOn ? "朗读已暂停 · 轻点屏幕中央继续" : "自动滚动已暂停 · 轻点屏幕中央继续")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)

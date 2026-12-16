@@ -112,4 +112,58 @@ final class AutoScrollUITests: XCTestCase {
         app.buttons["autoScrollButton"].tap()   // stop
         XCTAssertFalse(app.sliders["autoScrollSpeedSlider"].exists)
     }
+
+    /// 朗读 with the real system voice: it reads on by itself, pauses with the chrome, and carries on in the background.
+    func testReadAloud() {
+        openShortBook()
+        showChrome()
+        app.sliders["progressSlider"].adjust(toNormalizedSliderPosition: 0)
+        sleep(1)
+        XCTAssertFalse(app.buttons["readAloudButton"].exists)
+        app.buttons["autoScrollButton"].tap()
+        XCTAssertTrue(app.staticTexts["chapterTitle"].waitForNonExistence(timeout: 5))
+        showChrome()
+        saveShot("read-aloud-panel")
+        app.buttons["readAloudButton"].tap()
+        XCTAssertTrue(app.staticTexts["chapterTitle"].waitForNonExistence(timeout: 5))
+
+        let sentence = app.descendants(matching: .any)["spokenSentence"]
+        XCTAssertTrue(sentence.waitForExistence(timeout: 5))
+        var heard = [sentence.label]
+        for second in 0..<40 {
+            sleep(1)
+            if sentence.label != heard.last { heard.append(sentence.label) }
+            if second == 12 { saveShot("read-aloud-playing") }
+        }
+        XCTAssertGreaterThan(heard.count, 3, "\(heard)")
+        // A voice that ends every sentence at once would race through the book.
+        XCTAssertLessThan(heard.count, 30, "\(heard)")
+        XCTAssertTrue((chapterText.value as? String ?? "").contains(heard.last!.prefix(8)), "the spoken sentence should be on screen")
+        saveShot("read-aloud-later")
+
+        showChrome()
+        XCTAssertTrue(app.sliders["speechRateSlider"].exists)
+        let paused = sentence.label
+        saveShot("read-aloud-paused")
+        sleep(6)
+        XCTAssertEqual(sentence.label, paused)
+
+        hideChrome()
+        XCUIDevice.shared.press(.home)
+        sleep(20)
+        app.activate()
+        XCTAssertTrue(sentence.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(sentence.label, paused)
+        sleep(2)
+        XCTAssertFalse(app.staticTexts["chapterTitle"].exists, "still playing after coming back")
+        XCTAssertTrue((chapterText.value as? String ?? "").contains(sentence.label.prefix(8)))
+        saveShot("read-aloud-after-background")
+
+        showChrome()
+        app.buttons["readAloudButton"].tap()   // back to silent auto-scroll
+        XCTAssertTrue(sentence.waitForNonExistence(timeout: 5))
+        showChrome()
+        XCTAssertTrue(app.sliders["autoScrollSpeedSlider"].exists)
+        app.buttons["autoScrollButton"].tap()
+    }
 }

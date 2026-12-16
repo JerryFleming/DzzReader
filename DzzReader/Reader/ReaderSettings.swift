@@ -28,6 +28,9 @@ final class ReaderSettings {
     /// Auto-scroll speed in points per second.
     static let autoScrollSpeedRange: ClosedRange<Double> = 5...150
 
+    /// 朗读 speed as an `AVSpeechUtterance.rate` (0.5 is the voice's normal speed).
+    static let speechRateRange: ClosedRange<Double> = 0.3...0.65
+
     @ObservationIgnored private let defaults: UserDefaults
 
     var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "reader.theme") } }
@@ -39,6 +42,7 @@ final class ReaderSettings {
     var script: ScriptChoice { didSet { defaults.set(script.rawValue, forKey: "reader.script") } }
     // Not part of `snapshot`: changing this must not rebuild the chapter text.
     var autoScrollSpeed: Double { didSet { defaults.set(autoScrollSpeed, forKey: "reader.autoScrollSpeed") } }
+    var speechRate: Double { didSet { defaults.set(speechRate, forKey: "reader.speechRate") } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -49,6 +53,7 @@ final class ReaderSettings {
         margin = defaults.object(forKey: "reader.margin") as? Double ?? 20
         script = ScriptChoice(rawValue: defaults.string(forKey: "reader.script") ?? "") ?? .original
         autoScrollSpeed = defaults.object(forKey: "reader.autoScrollSpeed") as? Double ?? 30
+        speechRate = defaults.object(forKey: "reader.speechRate") as? Double ?? 0.5
     }
 
     var snapshot: Snapshot {
